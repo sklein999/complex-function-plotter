@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Komplexer Funktionenplotter</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --fg:#e6e8ee; --mut:#9aa3b2; --acc:#6aa9ff; --err:#ff6b6b; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  #app { display:flex; height:100%; }
+  #side { width:310px; flex:none; background:var(--panel); border-right:1px solid var(--line); padding:14px; overflow:auto; display:flex; flex-direction:column; gap:12px; }
+  h1 { font-size:16px; margin:0; }
+  label.t { display:block; color:var(--mut); font-size:12px; margin-bottom:4px; text-transform:uppercase; letter-spacing:.04em; }
+  .row { display:flex; gap:6px; align-items:center; }
+  input[type=text], select { width:100%; background:#0d0f13; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:7px 8px; font:inherit; }
+  input[type=text] { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:15px; }
+  input[type=text].bad { border-color:var(--err); }
+  button { background:#232835; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; cursor:pointer; white-space:nowrap; }
+  button:hover { border-color:var(--acc); }
+  .vbtn { flex:1; }
+  .vbtn.on { background:var(--acc); color:#08111f; border-color:var(--acc); font-weight:600; }
+  input[type=range] { flex:1; accent-color:var(--acc); }
+  .chk { display:flex; align-items:center; gap:6px; color:var(--fg); cursor:pointer; }
+  #err { color:var(--err); font-size:12px; min-height:16px; font-family:ui-monospace,monospace; }
+  .help { color:var(--mut); font-size:12px; }
+  .help code { color:var(--fg); background:#0d0f13; padding:0 3px; border-radius:3px; }
+  #plot { position:relative; flex:1; min-width:0; overflow:hidden; touch-action:none; cursor:crosshair; }
+  #plot > canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  #info { position:absolute; left:10px; bottom:10px; background:rgba(10,12,16,.82); border:1px solid var(--line); border-radius:6px; padding:6px 9px; font:12px/1.45 ui-monospace,monospace; pointer-events:none; white-space:pre; }
+  #legend { position:absolute; right:10px; top:10px; background:rgba(10,12,16,.82); border:1px solid var(--line); border-radius:6px; padding:6px; pointer-events:none; text-align:center; font-size:11px; color:var(--mut); }
+  body:not(.v3d) .only3d { display:none; }
+  body.v3d .only2d { display:none; }
+  #view { color:var(--mut); font:12px ui-monospace,monospace; }
+  @media (max-width:760px) { #app { flex-direction:column; } #side { width:auto; max-height:46%; border-right:0; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h1>Komplexer Funktionenplotter</h1>
+    <div>
+      <label class="t" for="expr">f(z) =</label>
+      <input type="text" id="expr" spellcheck="false" autocomplete="off" value="(z^2-1)(z-2-i)^2/(z^2+2+2i)">
+      <div id="err"></div>
+    </div>
+    <div>
+      <label class="t" for="preset">Beispiele</label>
+      <select id="preset"></select>
+    </div>
+    <div>
+      <label class="t">Ansicht</label>
+      <div class="row">
+        <button type="button" id="v2d" class="vbtn">2D (Ebene)</button>
+        <button type="button" id="v3d" class="vbtn">3D (Fläche)</button>
+      </div>
+    </div>
+    <div class="only3d">
+      <label class="t" for="hmode">Höhe (3D)</label>
+      <select id="hmode">
+        <option value="0">|f(z)| (Betrag)</option>
+        <option value="1">log |f(z)|</option>
+        <option value="2">Re f(z)</option>
+        <option value="3">Im f(z)</option>
+      </select>
+      <label class="t" for="hscale" style="margin-top:8px">Höhenskala ×<span id="hval">1.00</span></label>
+      <input type="range" id="hscale" min="-1.3" max="1.3" step="0.01" value="0" style="width:100%">
+      <label class="chk"><input type="checkbox" id="hauto" checked> Automatisch skalieren</label>
+    </div>
+    <div>
+      <label class="t" for="mode">Farbgebung</label>
+      <select id="mode">
+        <option value="1">Phasenportrait mit Höhenlinien</option>
+        <option value="0">Klassisch (dunkel = Nullstelle, hell = Pol)</option>
+        <option value="2">Reines Phasenportrait</option>
+        <option value="3">Re/Im-Gitter von f</option>
+      </select>
+    </div>
+    <div>
+      <label class="t" for="a">Parameter a = <span id="aval">1.00</span></label>
+      <div class="row">
+        <input type="range" id="a" min="-3" max="3" step="0.01" value="1">
+        <button type="button" id="play">▶</button>
+      </div>
+    </div>
+    <div>
+      <label class="t">Optionen</label>
+      <label class="chk"><input type="checkbox" id="axes" checked> Achsen &amp; Beschriftung</label>
+      <label class="chk"><input type="checkbox" id="grid"> Koordinatengitter</label>
+    </div>
+    <div class="row">
+      <button type="button" id="reset">Ansicht zurücksetzen</button>
+      <button type="button" id="zin">+</button>
+      <button type="button" id="zout">−</button>
+    </div>
+    <div id="view"></div>
+    <div class="help">
+      <span class="only2d"><b>Bedienung 2D:</b> Ziehen = verschieben, Mausrad/Pinch = zoomen, Maus über dem Plot zeigt f(z).<br><br></span>
+      <span class="only3d"><b>Bedienung 3D:</b> Ziehen = drehen, Mausrad/Pinch = Kamera-Zoom, Shift+Ziehen (oder rechte Maustaste) = Bereich verschieben, Shift+Mausrad bzw. +/− = Bereich vergrößern/verkleinern. Sehr hohe Werte (Pole) werden oben abgeschnitten.<br><br></span>
+      <b>Syntax:</b> <code>z</code>, <code>i</code>, <code>pi</code>, <code>e</code>, <code>a</code> (Schieberegler), <code>+ - * / ^</code>, implizite Multiplikation (<code>2z</code>, <code>(z-1)(z+1)</code>).<br>
+      <b>Funktionen:</b> <code>exp log sqrt sin cos tan cot sec csc sinh cosh tanh asin acos atan gamma zeta conj re im abs arg pow(a,b)</code><br><br>
+      <b>Farbe:</b> Farbton = arg f(z) (rot = positiv reell, cyan = negativ reell). Nullstellen/Pole erkennt man daran, dass alle Farben um einen Punkt zusammenlaufen (Pol: umgekehrte Reihenfolge).
+    </div>
+  </div>
+  <div id="plot">
+    <canvas id="gl"></canvas>
+    <canvas id="ov"></canvas>
+    <div id="legend"><canvas id="wheel" width="84" height="84"></canvas><div>arg f(z)</div></div>
+    <div id="info">z = –</div>
+  </div>
+</div>
+<script>
+"use strict";
+// ---------- Complex arithmetic (JS, for hover + constant folding) ----------
+const C = (() => {
+  const add=(a,b)=>[a[0]+b[0],a[1]+b[1]], sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
+  const mul=(a,b)=>[a[0]*b[0]-a[1]*b[1], a[0]*b[1]+a[1]*b[0]];
+  const div=(a,b)=>{ const d=b[0]*b[0]+b[1]*b[1]; return [(a[0]*b[0]+a[1]*b[1])/d,(a[1]*b[0]-a[0]*b[1])/d]; };
+  const abs=a=>Math.hypot(a[0],a[1]);
+  const exp=a=>{ const r=Math.exp(a[0]); return [r*Math.cos(a[1]), r*Math.sin(a[1])]; };
+  const log=a=>[Math.log(abs(a)), Math.atan2(a[1],a[0])];
+  const powi=(a,n)=>{ let r=[1,0]; for(let k=0;k<Math.abs(n);k++) r=mul(r,a); return n<0?div([1,0],r):r; };
+  const pow=(a,b)=>{ if(a[0]===0&&a[1]===0) return (b[0]>0)?[0,0]:[Infinity,0]; if(b[1]===0&&Number.isInteger(b[0])&&Math.abs(b[0])<=64) return powi(a,b[0]); return exp(mul(b,log(a))); };
+  const sqrt=a=>{ const r=abs(a); const x=Math.sqrt((r+a[0])/2), y=Math.sqrt(Math.max(0,(r-a[0])/2)); return [x, a[1]<0?-y:y]; };
+  const sin=a=>[Math.sin(a[0])*Math.cosh(a[1]), Math.cos(a[0])*Math.sinh(a[1])];
+  const cos=a=>[Math.cos(a[0])*Math.cosh(a[1]), -Math.sin(a[0])*Math.sinh(a[1])];
+  const tan=a=>{ if(Math.abs(a[1])>20) return [0,Math.sign(a[1])]; const d=Math.cos(2*a[0])+Math.cosh(2*a[1]); return [Math.sin(2*a[0])/d, Math.sinh(2*a[1])/d]; };
+  const sinh=a=>[Math.sinh(a[0])*Math.cos(a[1]), Math.cosh(a[0])*Math.sin(a[1])];
+  const cosh=a=>[Math.cosh(a[0])*Math.cos(a[1]), Math.sinh(a[0])*Math.sin(a[1])];
+  const tanh=a=>{ if(Math.abs(a[0])>20) return [Math.sign(a[0]),0]; const d=Math.cosh(2*a[0])+Math.cos(2*a[1]); return [Math.sinh(2*a[0])/d, Math.sin(2*a[1])/d]; };
+  const I=[0,1], ONE=[1,0];
+  const asin=a=>mul([0,-1], log(add(mul(I,a), sqrt(sub(ONE,mul(a,a))))));
+  const acos=a=>sub([Math.PI/2,0], asin(a));
+  const atan=a=>mul([0,0.5], sub(log(sub(ONE,mul(I,a))), log(add(ONE,mul(I,a)))));
+  // log-gamma (Numerical Recipes), valid for Re z > 0
+  const LGC=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,0.1208650973866179e-2,-0.5395239384953e-5];
+  const lgammaPos=z=>{ let tmp=add(z,[5.5,0]); tmp=sub(tmp, mul(add(z,[0.5,0]), log(tmp))); let ser=[1.000000000190015,0], y=z; for(const c of LGC){ y=add(y,ONE); ser=add(ser, div([c,0],y)); } return sub(log(div(mul([2.5066282746310005,0],ser),z)), tmp); };
+  const gamma=z=>{ if(z[0]<0.5){ const s=sin(mul([Math.PI,0],z)); return div([Math.PI,0], mul(s, exp(lgammaPos(sub(ONE,z))))); } return exp(lgammaPos(z)); };
+  // zeta via Borwein's algorithm + functional equation
+  const N=40; const E=[]; { const f=n=>{let r=1; for(let k=2;k<=n;k++) r*=k; return r;}; const d=[]; let s=0; for(let i=0;i<=N;i++){ s+=f(N+i-1)*Math.pow(4,i)/(f(N-i)*f(2*i)); d.push(N*s); } for(let k=0;k<N;k++) E.push((k%2?-1:1)*(d[N]-d[k])/d[N]); }
+  const zetaPos=s=>{ let sum=[0,0]; for(let k=0;k<N;k++){ const t=exp(mul([-Math.log(k+1),0],s)); sum=add(sum,[E[k]*t[0],E[k]*t[1]]); } return div(sum, sub(ONE, exp(mul(sub(ONE,s),[Math.LN2,0])))); };
+  const zeta=s=>{ if(s[0]>=0.5) return zetaPos(s); const w=sub(ONE,s); const L=add(add(mul(s,[Math.LN2,0]), mul(sub(s,ONE),[Math.log(Math.PI),0])), lgammaPos(w)); return mul(mul(exp(L), sin(mul([Math.PI/2,0],s))), zetaPos(w)); };
+  return { add,sub,mul,div,abs,exp,log,pow,powi,sqrt,sin,cos,tan,sinh,cosh,tanh,asin,acos,atan,gamma,zeta,E,N,
+    cot:a=>div(ONE,tan(a)), sec:a=>div(ONE,cos(a)), csc:a=>div(ONE,sin(a)),
+    conj:a=>[a[0],-a[1]], re:a=>[a[0],0], im:a=>[a[1],0], absf:a=>[abs(a),0], arg:a=>[Math.atan2(a[1],a[0]),0] };
+})();
+
+const FUNCS = {
+  exp:['cexp',C.exp], log:['clog',C.log], ln:['clog',C.log], sqrt:['csqrt',C.sqrt],
+  sin:['csin',C.sin], cos:['ccos',C.cos], tan:['ctan',C.tan], cot:['ccot',C.cot], sec:['csec',C.sec], csc:['ccsc',C.csc],
+  sinh:['csinh',C.sinh], cosh:['ccosh',C.cosh], tanh:['ctanh',C.tanh],
+  asin:['casin',C.asin], acos:['cacos',C.acos], atan:['catan',C.atan], arcsin:['casin',C.asin], arccos:['cacos',C.acos], arctan:['catan',C.atan],
+  gamma:['cgamma',C.gamma], Gamma:['cgamma',C.gamma], zeta:['czeta',C.zeta],
+  conj:['cconj',C.conj], re:['cre',C.re], Re:['cre',C.re], im:['cim',C.im], Im:['cim',C.im], abs:['cabsv',C.absf], arg:['cargv',C.arg],
+  pow:['cpow',C.pow,2]
+};
+const CONSTS = { i:[0,1], pi:[Math.PI,0], e:[Math.E,0] };
+
+// ---------- Parser ----------
+function tokenize(s){
+  const out=[]; let i=0;
+  s=s.replace(/²/g,'^2').replace(/³/g,'^3').replace(/·|×/g,'*').replace(/π/g,'pi').replace(/,(?=\d)/g, m=>m); // keep commas
+  while(i<s.length){
+    const c=s[i];
+    if(/\s/.test(c)){ i++; continue; }
+    let m;
+    if((m=/^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(s.slice(i)))){ out.push({t:'num',v:parseFloat(m[0]),p:i}); i+=m[0].length; continue; }
+    if((m=/^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i)))){ out.push({t:'id',v:m[0],p:i}); i+=m[0].length; continue; }
+    if('+-*/^(),'.includes(c)){ out.push({t:c,p:i}); i++; continue; }
+    throw new Error(`Unerwartetes Zeichen '${c}' an Position ${i+1}`);
+  }
+  out.push({t:'end',p:s.length});
+  return out;
+}
+function splitIdent(id){
+  // allow e.g. "zi", "piz", "az" as implicit products of known symbols
+  if(FUNCS[id]||CONSTS[id]||id==='z'||id==='a') return [id];
+  const names=['pi','z','a','i','e'];
+  const res=[]; let s=id;
+  while(s.length){ const n=names.find(n=>s.startsWith(n)); if(!n) return null; res.push(n); s=s.slice(n.length); }
+  return res;
+}
+function parse(str){
+  const toks=tokenize(str); let k=0;
+  const peek=()=>toks[k], next=()=>toks[k++];
+  const expect=t=>{ const x=next(); if(x.t!==t) throw new Error(`'${t}' erwartet an Position ${x.p+1}`); return x; };
+  function expr(){ let n=term(); while(peek().t==='+'||peek().t==='-'){ const op=next().t; n={t:'bin',op,l:n,r:term()}; } return n; }
+  function term(){
+    let n=unary();
+    for(;;){
+      const p=peek();
+      if(p.t==='*'||p.t==='/'){ next(); n={t:'bin',op:p.t,l:n,r:unary()}; }
+      else if(p.t==='num'||p.t==='id'||p.t==='('){ n={t:'bin',op:'*',l:n,r:power()}; }
+      else return n;
+    }
+  }
+  function unary(){ const p=peek(); if(p.t==='-'){ next(); return {t:'neg',a:unary()}; } if(p.t==='+'){ next(); return unary(); } return power(); }
+  function power(){ const b=primary(); if(peek().t==='^'){ next(); return {t:'bin',op:'^',l:b,r:unary()}; } return b; }
+  function primary(){
+    const p=next();
+    if(p.t==='num') return {t:'num',v:[p.v,0]};
+    if(p.t==='('){ const n=expr(); expect(')'); return n; }
+    if(p.t==='id'){
+      if(FUNCS[p.v]){
+        const ar=FUNCS[p.v][2]||1;
+        if(peek().t!=='('){ if(ar!==1) throw new Error(`'${p.v}(...)' erwartet`); return {t:'call',f:p.v,args:[power()]}; }
+        next(); const args=[expr()]; while(peek().t===','){ next(); args.push(expr()); } expect(')');
+        if(args.length!==ar) throw new Error(`${p.v} erwartet ${ar} Argument(e)`);
+        return {t:'call',f:p.v,args};
+      }
+      const parts=splitIdent(p.v);
+      if(!parts) throw new Error(`Unbekannter Name '${p.v}'`);
+      const leaf=n=> CONSTS[n]?{t:'num',v:CONSTS[n]}:{t:'var',n};
+      let n=leaf(parts[0]); for(let j=1;j<parts.length;j++) n={t:'bin',op:'*',l:n,r:leaf(parts[j])};
+      return n;
+    }
+    if(p.t==='end') throw new Error('Ausdruck unvollständig');
+    throw new Error(`Unerwartetes '${p.t}' an Position ${p.p+1}`);
+  }
+  const n=expr(); if(peek().t!=='end') throw new Error(`Unerwartetes '${peek().t==='id'||peek().t==='num'?peek().v:peek().t}' an Position ${peek().p+1}`);
+  return n;
+}
+
+// ---------- Evaluation / folding / GLSL codegen ----------
+function evalAST(n, z, a){
+  switch(n.t){
+    case 'num': return n.v;
+    case 'var': return n.n==='z'?z:[a,0];
+    case 'neg': { const v=evalAST(n.a,z,a); return [-v[0],-v[1]]; }
+    case 'bin': { const l=evalAST(n.l,z,a), r=evalAST(n.r,z,a);
+      return n.op==='+'?C.add(l,r):n.op==='-'?C.sub(l,r):n.op==='*'?C.mul(l,r):n.op==='/'?C.div(l,r):C.pow(l,r); }
+    case 'call': { const args=n.args.map(x=>evalAST(x,z,a)); return FUNCS[n.f][1](...args); }
+  }
+}
+function fold(n){
+  if(n.t==='neg'){ const a=fold(n.a); return a.t==='num'?{t:'num',v:[-a.v[0],-a.v[1]]}:{t:'neg',a}; }
+  if(n.t==='bin'){ const l=fold(n.l), r=fold(n.r); const m={t:'bin',op:n.op,l,r}; return (l.t==='num'&&r.t==='num')?{t:'num',v:evalAST(m)}:m; }
+  if(n.t==='call'){ const args=n.args.map(fold); const m={t:'call',f:n.f,args}; return args.every(x=>x.t==='num')?{t:'num',v:evalAST(m)}:m; }
+  return n;
+}
+const gf=x=>{ if(!isFinite(x)) x = isNaN(x)?0:(x>0?1e30:-1e30); let s=String(x); if(!/[.eE]/.test(s)) s+='.0'; return x<0?`(${s})`:s; };
+const isReal=n=>n.t==='num'&&n.v[1]===0;
+function glsl(n){
+  switch(n.t){
+    case 'num': return `vec2(${gf(n.v[0])},${gf(n.v[1])})`;
+    case 'var': return n.n==='z'?'z':'vec2(uA,0.0)';
+    case 'neg': return `(-${glsl(n.a)})`;
+    case 'bin': {
+      const L=glsl(n.l), R=glsl(n.r);
+      if(n.op==='+'||n.op==='-') return `(${L}${n.op}${R})`;
+      if(n.op==='*'){ if(isReal(n.l)) return `(${gf(n.l.v[0])}*${R})`; if(isReal(n.r)) return `(${gf(n.r.v[0])}*${L})`; return `cmul(${L},${R})`; }
+      if(n.op==='/'){ if(isReal(n.r)) return `(${L}/${gf(n.r.v[0])})`; return `cdiv(${L},${R})`; }
+      if(isReal(n.r)&&Number.isInteger(n.r.v[0])&&Math.abs(n.r.v[0])<=32) return `cpowi(${L},${n.r.v[0]})`;
+      return `cpow(${L},${R})`;
+    }
+    case 'call': return `${FUNCS[n.f][0]}(${n.args.map(glsl).join(',')})`;
+  }
+}
+
+// ---------- WebGL ----------
+const glc=document.getElementById('gl');
+const gl=glc.getContext('webgl',{antialias:false,preserveDrawingBuffer:false});
+if(!gl) document.getElementById('err').textContent='WebGL wird von diesem Browser nicht unterstützt.';
+const hasDeriv=gl&&!!gl.getExtension('OES_standard_derivatives');
+let zetaSum=''; for(let k=0;k<C.N;k++) zetaSum+=`  sum+=${gf(C.E[k])}*cexp((${gf(-Math.log(k+1))})*s);\n`;
+const LIB=`
+#define PI 3.141592653589793
+uniform vec2 uRes; uniform vec2 uCenter; uniform float uScale; uniform float uA; uniform int uMode;
+float ch(float x){return 0.5*(exp(x)+exp(-x));}
+float sh(float x){return 0.5*(exp(x)-exp(-x));}
+float cabs(vec2 z){float m=max(abs(z.x),abs(z.y)); return m==0.0?0.0:m*length(z/m);}
+vec2 cmul(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
+vec2 cdiv(vec2 a,vec2 b){float s=max(abs(b.x),abs(b.y)); vec2 c=b/s; float d=dot(c,c); return vec2(a.x*c.x+a.y*c.y,a.y*c.x-a.x*c.y)/(d*s);}
+vec2 cexp(vec2 z){return exp(z.x)*vec2(cos(z.y),sin(z.y));}
+vec2 clog(vec2 z){return vec2(log(cabs(z)),atan(z.y,z.x));}
+vec2 cpow(vec2 a,vec2 b){ if(a.x==0.0&&a.y==0.0) return vec2(0.0); return cexp(cmul(b,clog(a)));}
+vec2 cpowi(vec2 z,int n){ vec2 r=vec2(1.0,0.0); int m=n<0?-n:n; for(int k=0;k<32;k++){ if(k>=m) break; r=cmul(r,z);} return n<0?cdiv(vec2(1.0,0.0),r):r;}
+vec2 csqrt(vec2 z){ float r=cabs(z); float y=sqrt(max(0.0,(r-z.x)*0.5)); return vec2(sqrt(max(0.0,(r+z.x)*0.5)), z.y<0.0?-y:y);}
+vec2 csin(vec2 z){return vec2(sin(z.x)*ch(z.y),cos(z.x)*sh(z.y));}
+vec2 ccos(vec2 z){return vec2(cos(z.x)*ch(z.y),-sin(z.x)*sh(z.y));}
+vec2 ctan(vec2 z){ if(abs(z.y)>20.0) return vec2(0.0,sign(z.y)); float d=cos(2.0*z.x)+ch(2.0*z.y); return vec2(sin(2.0*z.x),sh(2.0*z.y))/d;}
+vec2 csinh(vec2 z){return vec2(sh(z.x)*cos(z.y),ch(z.x)*sin(z.y));}
+vec2 ccosh(vec2 z){return vec2(ch(z.x)*cos(z.y),sh(z.x)*sin(z.y));}
+vec2 ctanh(vec2 z){ if(abs(z.x)>20.0) return vec2(sign(z.x),0.0); float d=ch(2.0*z.x)+cos(2.0*z.y); return vec2(sh(2.0*z.x),sin(2.0*z.y))/d;}
+vec2 ccot(vec2 z){return cdiv(vec2(1.0,0.0),ctan(z));}
+vec2 csec(vec2 z){return cdiv(vec2(1.0,0.0),ccos(z));}
+vec2 ccsc(vec2 z){return cdiv(vec2(1.0,0.0),csin(z));}
+vec2 casin(vec2 z){ return cmul(vec2(0.0,-1.0), clog(vec2(-z.y,z.x)+csqrt(vec2(1.0,0.0)-cmul(z,z))));}
+vec2 cacos(vec2 z){ return vec2(PI*0.5,0.0)-casin(z);}
+vec2 catan(vec2 z){ vec2 iz=vec2(-z.y,z.x); return cmul(vec2(0.0,0.5), clog(vec2(1.0,0.0)-iz)-clog(vec2(1.0,0.0)+iz));}
+vec2 cconj(vec2 z){return vec2(z.x,-z.y);}
+vec2 cre(vec2 z){return vec2(z.x,0.0);}
+vec2 cim(vec2 z){return vec2(z.y,0.0);}
+vec2 cabsv(vec2 z){return vec2(cabs(z),0.0);}
+vec2 cargv(vec2 z){return vec2(atan(z.y,z.x),0.0);}
+vec2 clgpos(vec2 z){
+  vec2 t=z+vec2(5.5,0.0); t=t-cmul(z+vec2(0.5,0.0),clog(t));
+  vec2 ser=vec2(1.000000000190015,0.0); vec2 y=z;
+  y+=vec2(1.0,0.0); ser+=cdiv(vec2(76.18009172947146,0.0),y);
+  y+=vec2(1.0,0.0); ser+=cdiv(vec2(-86.50532032941677,0.0),y);
+  y+=vec2(1.0,0.0); ser+=cdiv(vec2(24.01409824083091,0.0),y);
+  y+=vec2(1.0,0.0); ser+=cdiv(vec2(-1.231739572450155,0.0),y);
+  y+=vec2(1.0,0.0); ser+=cdiv(vec2(0.1208650973866179e-2,0.0),y);
+  y+=vec2(1.0,0.0); ser+=cdiv(vec2(-0.5395239384953e-5,0.0),y);
+  return clog(cdiv(2.5066282746310005*ser,z))-t;
+}
+vec2 cgamma(vec2 z){ if(z.x<0.5){ return cdiv(vec2(PI,0.0), cmul(csin(PI*z), cexp(clgpos(vec2(1.0,0.0)-z)))); } return cexp(clgpos(z)); }
+vec2 czpos(vec2 s){ vec2 sum=vec2(0.0);
+${zetaSum}  return cdiv(sum, vec2(1.0,0.0)-cexp(0.6931471805599453*(vec2(1.0,0.0)-s)));}
+vec2 czeta(vec2 s){ if(s.x>=0.5) return czpos(s); vec2 w=vec2(1.0,0.0)-s;
+  vec2 L=0.6931471805599453*s+1.1447298858494002*(s-vec2(1.0,0.0))+clgpos(w);
+  return cmul(cmul(cexp(L),csin(0.5*PI*s)),czpos(w)); }
+vec3 hsv(float h,float s,float v){ vec3 k=clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0); return v*mix(vec3(1.0),k,s);}
+vec3 hsl(float h,float s,float l){ vec3 k=clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0); return l+s*(k-0.5)*(1.0-abs(2.0*l-1.0));}
+`;
+const COLOR=`
+float fw(float x){ ${hasDeriv?'return fwidth(x);':'return 0.02;'} }
+float gline(float v){ float d=abs(fract(v+0.5)-0.5); float w=fw(v); return 1.0-smoothstep(0.5*w,1.5*w,d); }
+vec3 colorize(vec2 w){
+  float r=cabs(w);
+  vec3 col;
+  if(!(r<1e30) || w.x!=w.x || w.y!=w.y){ col=vec3(0.97); }
+  else {
+    float h=atan(w.y,w.x)/(2.0*PI); if(h<0.0) h+=1.0;
+    if(uMode==0){
+      float l=atan(sqrt(r))*2.0/PI;
+      col=hsl(h,1.0,l);
+    } else if(uMode==1){
+      float lm=log2(max(r,1e-30));
+      float fm=fract(lm); float fp=fract(h*12.0);
+      float am=fw(lm)>0.7?0.0:1.0;
+      col=hsv(h,0.85,1.0)*mix(1.0,0.62+0.38*fm,am)*(0.8+0.2*fp);
+    } else if(uMode==2){
+      col=hsv(h,0.9,0.97);
+    } else {
+      col=hsv(h,0.5,1.0);
+      float g=max(gline(w.x),gline(w.y));
+      float g2=max(gline(w.x*4.0),gline(w.y*4.0));
+      col*=1.0-0.75*g; col*=1.0-0.25*g2;
+    }
+  }
+  return col;
+}`;
+const MAIN2D=`void main(){ vec2 z=uCenter+(gl_FragCoord.xy-0.5*uRes)*uScale; gl_FragColor=vec4(colorize(f(z)),1.0); }`;
+const U3D=`uniform mat4 uMVP; uniform float uR; uniform float uK; uniform float uClip; uniform float uGrid; uniform int uHMode; uniform vec3 uEye;
+varying vec2 vZ; varying vec3 vP;
+`;
+const VS3D=`attribute vec2 p;
+float hgt(vec2 w){ float r=cabs(w); float h;
+  if(uHMode==0) h=r; else if(uHMode==1) h=log(max(r,1e-30)); else if(uHMode==2) h=w.x; else h=w.y;
+  if(h!=h || w.x!=w.x || w.y!=w.y) h=1e30;
+  return clamp(h*uK,-uClip,uClip); }
+void main(){ vZ=uCenter+p*uR; float h=hgt(f(vZ)); vP=vec3(p.x,h,-p.y); gl_Position=uMVP*vec4(vP,1.0); }`;
+const FS3D=`void main(){
+  vec3 col=colorize(f(vZ));
+  if(uGrid>0.0){ float g=max(gline(vZ.x/uGrid),gline(vZ.y/uGrid)); col*=1.0-0.55*g; }
+  ${hasDeriv?`vec3 n=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(uEye-vP); if(dot(n,V)<0.0) n=-n;
+  vec3 L=normalize(vec3(0.35,1.0,0.45)); float d=max(dot(n,L),0.0);
+  float sp=pow(max(dot(reflect(-L,n),V),0.0),28.0);
+  col=col*(0.42+0.62*d)+0.12*sp;`:''}
+  gl_FragColor=vec4(col,1.0);
+}`;
+let prog=null, prog3=null, progL=null, uni={}, uni3={}, uniL={}, buf=null, meshBuf=null, meshIdx=null, meshCount=0, meshType=0, lineBuf=null;
+function compileShader(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){ const m=gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error('Shader: '+m); } return s; }
+function link(vsSrc,fsSrc,attr,names){
+  const v=compileShader(gl.VERTEX_SHADER,vsSrc), f=compileShader(gl.FRAGMENT_SHADER,fsSrc);
+  const p=gl.createProgram(); gl.attachShader(p,v); gl.attachShader(p,f); gl.bindAttribLocation(p,0,attr); gl.linkProgram(p);
+  gl.deleteShader(v); gl.deleteShader(f);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('Link: '+gl.getProgramInfoLog(p));
+  const u={}; for(const n of names) u[n]=gl.getUniformLocation(p,n); return [p,u];
+}
+const UN=['uRes','uCenter','uScale','uA','uMode','uMVP','uR','uK','uClip','uGrid','uHMode','uEye'];
+function buildProgram(fexpr){
+  const head='precision highp float;\nprecision highp int;\n';
+  const fhead=(hasDeriv?'#extension GL_OES_standard_derivatives : enable\n':'')+head;
+  const F=`vec2 f(vec2 z){ return ${fexpr}; }\n`;
+  const [p2,u2]=link(head+'attribute vec2 p; void main(){ gl_Position=vec4(p,0.0,1.0); }', fhead+LIB+F+COLOR+MAIN2D, 'p', UN);
+  const [p3,u3]=link(head+LIB+U3D+F+VS3D, fhead+LIB+U3D+F+COLOR+FS3D, 'p', UN);
+  if(prog) gl.deleteProgram(prog); if(prog3) gl.deleteProgram(prog3);
+  prog=p2; uni=u2; prog3=p3; uni3=u3;
+  if(!progL){ [progL,uniL]=link('attribute vec3 q; uniform mat4 uMVP; void main(){ gl_Position=uMVP*vec4(q,1.0); }','precision mediump float; uniform vec4 uCol; void main(){ gl_FragColor=uCol; }','q',['uMVP','uCol']); lineBuf=gl.createBuffer(); }
+  if(!buf){ buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW); }
+  if(!meshBuf) buildMesh();
+}
+function buildMesh(){
+  const big=!!gl.getExtension('OES_element_index_uint'); const N=big?400:255;
+  const v=new Float32Array((N+1)*(N+1)*2); let k=0;
+  for(let j=0;j<=N;j++) for(let i=0;i<=N;i++){ v[k++]=-1+2*i/N; v[k++]=-1+2*j/N; }
+  const idx=big?new Uint32Array(N*N*6):new Uint16Array(N*N*6); k=0;
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const a=j*(N+1)+i, b=a+1, c=a+N+1, d=c+1; idx[k++]=a; idx[k++]=b; idx[k++]=c; idx[k++]=b; idx[k++]=d; idx[k++]=c; }
+  meshBuf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,meshBuf); gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
+  meshIdx=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,meshIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
+  meshCount=idx.length; meshType=big?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT;
+}
+
+// ---------- 3D math ----------
+const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], norm3=a=>{ const l=Math.hypot(...a); return a.map(x=>x/l); };
+function persp(fovy,asp,n,f){ const t=1/Math.tan(fovy/2); return [t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0]; }
+function lookAt(e,c,u){ const z=norm3(sub3(e,c)), x=norm3(cross3(u,z)), y=cross3(z,x); return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot3(x,e),-dot3(y,e),-dot3(z,e),1]; }
+function mmul(a,b){ const r=new Array(16); for(let i=0;i<4;i++) for(let j=0;j<4;j++){ let s=0; for(let k=0;k<4;k++) s+=a[k*4+j]*b[i*4+k]; r[i*4+j]=s; } return r; }
+const cam={ yaw:-0.65, pitch:0.62, dist:3.7 };
+const CLIP=1.2;
+function camEye(){ const t=[0,st.hmode===0?0.35:0,0]; return [t[0]+cam.dist*Math.cos(cam.pitch)*Math.sin(cam.yaw), t[1]+cam.dist*Math.sin(cam.pitch), t[2]+cam.dist*Math.cos(cam.pitch)*Math.cos(cam.yaw)]; }
+function mvp(){ const t=[0,st.hmode===0?0.35:0,0]; return mmul(persp(0.75,st.W/st.H,0.05,60), lookAt(camEye(),t,[0,1,0])); }
+function project(M,p){ const x=M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], y=M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], w=M[3]*p[0]+M[7]*p[1]+M[11]*p[2]+M[15]; if(w<=0.01) return null; return [(x/w*0.5+0.5)*st.W, (1-(y/w*0.5+0.5))*st.H]; }
+const domR=()=>st.scale*Math.min(st.W,st.H)/2;
+function hval(w){ const r=C.abs(w); return st.hmode===0?r:st.hmode===1?Math.log(r):st.hmode===2?w[0]:w[1]; }
+let autoKey='', kAuto=1;
+function updateAutoK(){
+  if(!st.ast) return;
+  const R=domR(), key=[$('expr').value,st.hmode,st.cx,st.cy,R].join('|');
+  if(!$('hauto').checked||key===autoKey) return; autoKey=key;
+  const vals=[]; const n=40;
+  for(let j=0;j<=n;j++) for(let i=0;i<=n;i++){ const h=hval(evalAST(st.ast,[st.cx+R*(-1+2*i/n), st.cy+R*(-1+2*j/n)],st.a)); if(isFinite(h)) vals.push(Math.abs(h)); }
+  vals.sort((a,b)=>a-b); const q=vals.length?vals[Math.floor(vals.length*0.85)]:0;
+  kAuto=(q>1e-12&&isFinite(q))?0.75/q:1;
+}
+function draw3D(){
+  updateAutoK();
+  const M=mvp(), R=domR(), k=kAuto*Math.pow(10,+$('hscale').value);
+  gl.enable(gl.DEPTH_TEST); gl.clearColor(0.06,0.07,0.09,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(prog3);
+  gl.bindBuffer(gl.ARRAY_BUFFER,meshBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,meshIdx);
+  const u=uni3; gl.uniformMatrix4fv(u.uMVP,false,new Float32Array(M)); gl.uniform2f(u.uCenter,st.cx,st.cy); gl.uniform1f(u.uR,R);
+  gl.uniform1f(u.uK,k); gl.uniform1f(u.uClip,CLIP); gl.uniform1f(u.uA,st.a); gl.uniform1i(u.uMode,st.mode); gl.uniform1i(u.uHMode,st.hmode);
+  gl.uniform1f(u.uGrid,$('grid').checked?niceStep(2*R):0); gl.uniform3fv(u.uEye,camEye());
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1,1);
+  gl.drawElements(gl.TRIANGLES,meshCount,meshType,0);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  // floor frame + axes
+  const fy=st.hmode===0?0:-CLIP, L=[];
+  const seg=(a,b)=>L.push(...a,...b);
+  seg([-1,fy,-1],[1,fy,-1]); seg([1,fy,-1],[1,fy,1]); seg([1,fy,1],[-1,fy,1]); seg([-1,fy,1],[-1,fy,-1]);
+  for(const x of [-1,1]) for(const z of [-1,1]) seg([x,fy,z],[x,CLIP,z]);
+  const ax=-st.cx/R, ay=-st.cy/R;
+  if(Math.abs(ax)<=1) seg([ax,fy,-1],[ax,fy,1]);
+  if(Math.abs(ay)<=1) seg([-1,fy,-ay],[1,fy,-ay]);
+  gl.useProgram(progL); gl.bindBuffer(gl.ARRAY_BUFFER,lineBuf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(L),gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+  gl.uniformMatrix4fv(uniL.uMVP,false,new Float32Array(M));
+  gl.uniform4f(uniL.uCol,0.85,0.88,0.95,1); gl.drawArrays(gl.LINES,0,8);
+  gl.uniform4f(uniL.uCol,0.45,0.48,0.55,1); gl.drawArrays(gl.LINES,8,8);
+  gl.uniform4f(uniL.uCol,1,1,1,1); gl.drawArrays(gl.LINES,16,L.length/3-16);
+  gl.disable(gl.DEPTH_TEST);
+  drawOverlay3D(M,R,fy,k);
+}
+function drawOverlay3D(M,R,fy,k){
+  const d=st.dpr; ctx.setTransform(d,0,0,d,0,0); ctx.clearRect(0,0,st.W,st.H);
+  if(!$('axes').checked) return;
+  const e=camEye(); const vz=e[2]>0?1:-1, ux=e[0]>0?1:-1;
+  const step=niceStep(2*R);
+  ctx.font='11px ui-monospace,monospace'; ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,0.8)'; ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  const lab=(t,p)=>{ const q=project(M,p); if(!q) return; ctx.strokeText(t,q[0],q[1]); ctx.fillText(t,q[0],q[1]); };
+  for(let v=Math.ceil((st.cx-R)/step)*step; v<=st.cx+R+1e-9; v+=step) lab(fmtTick(v,step),[(v-st.cx)/R,fy,vz*1.1]);
+  for(let v=Math.ceil((st.cy-R)/step)*step; v<=st.cy+R+1e-9; v+=step){ const t=fmtTick(v,step); lab(({'1':'i','-1':'-i','0':'0'})[t]||t+'i',[ux*1.12,fy,-(v-st.cy)/R]); }
+  ctx.font='bold 12px system-ui,sans-serif'; ctx.fillStyle='#9fd0ff';
+  lab('Re z',[0,fy,vz*1.28]); lab('Im z',[ux*1.3,fy,0]);
+  const hn=['|f|','log|f|','Re f','Im f'][st.hmode];
+  lab(hn,[-ux,CLIP+0.1,-vz]);
+  ctx.font='11px ui-monospace,monospace'; ctx.fillStyle='#fff';
+  lab(fmt(CLIP/k),[-ux,CLIP,-vz*1.0+0.0001]);
+}
+
+// ---------- State / view ----------
+const $=id=>document.getElementById(id);
+const plot=$('plot'), ov=$('ov'), ctx=ov.getContext('2d');
+const st={ cx:0, cy:0, scale:0.01, a:1, mode:1, ast:null, W:1, H:1, dpr:1, view:2, hmode:0 };
+const PRESETS=[
+  ['(z^2-1)(z-2-i)^2/(z^2+2+2i)','Nullstellen & Pole'],
+  ['z','Identität'],
+  ['z^3-1','Einheitswurzeln'],
+  ['1/z','Einfacher Pol'],
+  ['(z-1)/(z+1)^2','Nullstelle & doppelter Pol'],
+  ['exp(1/z)','Wesentliche Singularität'],
+  ['sin(1/z)','sin(1/z)'],
+  ['sin(z)','Sinus'],
+  ['tan(z)','Tangens'],
+  ['exp(z)','Exponentialfunktion'],
+  ['log(z)','Logarithmus (Hauptzweig)'],
+  ['sqrt(z)','Quadratwurzel'],
+  ['z^a','Potenz mit Parameter a'],
+  ['(z-a)/(1-a z)','Möbius-Transformation'],
+  ['z^5 - z + a','Polynom mit Parameter a'],
+  ['gamma(z)','Gammafunktion'],
+  ['zeta(z)','Riemannsche Zeta-Funktion'],
+  ['z^z','z hoch z'],
+  ['atan(z)','Arcustangens'],
+  ['conj(z)','Konjugation (nicht holomorph)'],
+];
+const presetSel=$('preset');
+presetSel.innerHTML='<option value="">– auswählen –</option>'+PRESETS.map((p,i)=>`<option value="${i}">${p[1]}: ${p[0]}</option>`).join('');
+const VIEWS={ 'zeta(z)':[0.5,0,40], 'gamma(z)':[0,0,10], 'exp(z)':[0,0,14], 'sin(z)':[0,0,14], 'tan(z)':[0,0,10] };
+
+function resetView(){ const v=VIEWS[$('expr').value.trim()]||[0,0,6]; st.cx=v[0]; st.cy=v[1]; st.scale=v[2]/Math.min(st.W,st.H); cam.yaw=-0.65; cam.pitch=0.62; cam.dist=3.7; requestDraw(); }
+function setExpr(){
+  const inp=$('expr'); const err=$('err');
+  try{
+    const ast=fold(parse(inp.value));
+    if(gl) buildProgram(glsl(ast));
+    st.ast=ast; inp.classList.remove('bad'); err.textContent='';
+    requestDraw(); updateInfo();
+  }catch(e){ inp.classList.add('bad'); err.textContent=e.message; }
+}
+let pending=false;
+function requestDraw(){ if(!pending){ pending=true; requestAnimationFrame(draw); } }
+function resize(){
+  const r=plot.getBoundingClientRect(); st.dpr=window.devicePixelRatio||1;
+  const oldMin=Math.min(st.W,st.H);
+  st.W=Math.max(1,r.width); st.H=Math.max(1,r.height);
+  if(oldMin>1) st.scale*=oldMin/Math.min(st.W,st.H);
+  for(const c of [glc,ov]){ c.width=Math.round(st.W*st.dpr); c.height=Math.round(st.H*st.dpr); }
+  requestDraw();
+}
+function draw(){
+  pending=false;
+  if(gl&&prog3&&st.view===3){ gl.viewport(0,0,glc.width,glc.height); draw3D(); }
+  else if(gl&&prog){
+    gl.disable(gl.DEPTH_TEST);
+    gl.viewport(0,0,glc.width,glc.height); gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.uniform2f(uni.uRes,glc.width,glc.height); gl.uniform2f(uni.uCenter,st.cx,st.cy);
+    gl.uniform1f(uni.uScale,st.scale*st.W/glc.width); gl.uniform1f(uni.uA,st.a); gl.uniform1i(uni.uMode,st.mode);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  if(st.view===2) drawOverlay();
+  const hw=st.scale*st.W/2, hh=st.scale*st.H/2;
+  $('view').textContent=`Re ∈ [${fmt(st.cx-hw)}, ${fmt(st.cx+hw)}]\nIm ∈ [${fmt(st.cy-hh)}, ${fmt(st.cy+hh)}]`.replace('\n','  ');
+}
+const toSx=x=>(x-st.cx)/st.scale+st.W/2, toSy=y=>st.H/2-(y-st.cy)/st.scale;
+function niceStep(range){ const raw=range/8, p=Math.pow(10,Math.floor(Math.log10(raw))), m=raw/p; return (m<1.5?1:m<3.5?2:m<7.5?5:10)*p; }
+function fmtTick(v,step){ if(Math.abs(v)<step*1e-6) return '0'; const d=Math.max(0,-Math.floor(Math.log10(step))); const s=v.toFixed(Math.min(d,10)); return Math.abs(v)>=1e5||Math.abs(v)<1e-4?v.toExponential(1):s; }
+function drawOverlay(){
+  const d=st.dpr; ctx.setTransform(d,0,0,d,0,0); ctx.clearRect(0,0,st.W,st.H);
+  const showAxes=$('axes').checked, showGrid=$('grid').checked; if(!showAxes&&!showGrid) return;
+  const step=niceStep(st.scale*Math.min(st.W,st.H));
+  const x0=st.cx-st.scale*st.W/2, x1=st.cx+st.scale*st.W/2, y0=st.cy-st.scale*st.H/2, y1=st.cy+st.scale*st.H/2;
+  const xs=[], ys=[]; for(let v=Math.ceil(x0/step)*step; v<=x1; v+=step) xs.push(v); for(let v=Math.ceil(y0/step)*step; v<=y1; v+=step) ys.push(v);
+  if(showGrid){
+    ctx.strokeStyle='rgba(255,255,255,0.28)'; ctx.lineWidth=1; ctx.beginPath();
+    for(const v of xs){ const s=Math.round(toSx(v))+0.5; ctx.moveTo(s,0); ctx.lineTo(s,st.H); }
+    for(const v of ys){ const s=Math.round(toSy(v))+0.5; ctx.moveTo(0,s); ctx.lineTo(st.W,s); }
+    ctx.stroke();
+  }
+  if(!showAxes) return;
+  const ax=Math.min(Math.max(toSx(0),0),st.W), ay=Math.min(Math.max(toSy(0),0),st.H);
+  for(const [c,w] of [['rgba(0,0,0,0.55)',3],['rgba(255,255,255,0.95)',1.2]]){
+    ctx.strokeStyle=c; ctx.lineWidth=w; ctx.beginPath();
+    ctx.moveTo(0,ay); ctx.lineTo(st.W,ay); ctx.moveTo(ax,0); ctx.lineTo(ax,st.H);
+    for(const v of xs){ const s=toSx(v); ctx.moveTo(s,ay-4); ctx.lineTo(s,ay+4); }
+    for(const v of ys){ const s=toSy(v); ctx.moveTo(ax-4,s); ctx.lineTo(ax+4,s); }
+    ctx.stroke();
+  }
+  ctx.font='11px ui-monospace,monospace'; ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,0.75)'; ctx.fillStyle='#fff';
+  const lab=(t,x,y)=>{ ctx.strokeText(t,x,y); ctx.fillText(t,x,y); };
+  ctx.textAlign='center'; ctx.textBaseline=ay>st.H-20?'bottom':'top';
+  for(const v of xs){ if(Math.abs(v)<step*1e-6) continue; lab(fmtTick(v,step),toSx(v),ay>st.H-20?ay-6:ay+6); }
+  ctx.textBaseline='middle'; const right=ax<40; ctx.textAlign=right?'left':'right';
+  for(const v of ys){ if(Math.abs(v)<step*1e-6) continue; lab(({'1':'i','-1':'-i'})[fmtTick(v,step)]||fmtTick(v,step)+'i',right?ax+7:ax-7,toSy(v)); }
+  ctx.textAlign='right'; ctx.textBaseline='top'; lab('Re',st.W-6,Math.min(ay+18,st.H-14)); ctx.textAlign='left'; lab('Im',Math.min(ax+8,st.W-20),6);
+}
+
+// ---------- Hover info ----------
+function fmt(x){ if(!isFinite(x)) return isNaN(x)?'NaN':(x>0?'∞':'−∞'); const a=Math.abs(x); if(a!==0&&(a>=1e5||a<1e-4)) return x.toExponential(3); return (+x.toPrecision(5)).toString(); }
+function fmtC(c){ if(!isFinite(c[0])||!isFinite(c[1])) return (isNaN(c[0])||isNaN(c[1]))?'undefiniert':'∞'; const im=c[1]; return `${fmt(c[0])} ${im<0||Object.is(im,-0)?'−':'+'} ${fmt(Math.abs(im))}i`; }
+let mouse=null;
+function updateInfo(){
+  if(st.view===3){ $('info').textContent=`3D: Höhe = ${['|f(z)|','log|f(z)|','Re f(z)','Im f(z)'][st.hmode]}\nZiehen: drehen · Rad: Zoom\nShift+Ziehen: Bereich verschieben`; return; }
+  if(!mouse||!st.ast){ $('info').textContent='z = –'; return; }
+  const z=[st.cx+(mouse.x-st.W/2)*st.scale, st.cy-(mouse.y-st.H/2)*st.scale];
+  const w=evalAST(st.ast,z,st.a);
+  const r=C.abs(w), ph=Math.atan2(w[1],w[0]);
+  $('info').textContent=`z    = ${fmtC(z)}\nf(z) = ${fmtC(w)}\n|f|  = ${fmt(r)}\narg  = ${fmt(ph)} (${fmt(ph*180/Math.PI)}°)`;
+}
+
+// ---------- Interaction ----------
+const ptrs=new Map(); let pinch=null;
+function zoomAt(sx,sy,factor){ const zx=st.cx+(sx-st.W/2)*st.scale, zy=st.cy-(sy-st.H/2)*st.scale; st.scale*=factor; st.cx=zx-(sx-st.W/2)*st.scale; st.cy=zy+(sy-st.H/2)*st.scale; requestDraw(); }
+const local=e=>{ const r=plot.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; };
+plot.addEventListener('pointerdown',e=>{ plot.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,local(e)); if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinch={d:Math.hypot(a.x-b.x,a.y-b.y)}; } });
+plot.addEventListener('pointermove',e=>{
+  const p=local(e); mouse=p;
+  if(ptrs.has(e.pointerId)){
+    const old=ptrs.get(e.pointerId); ptrs.set(e.pointerId,p);
+    const dx=p.x-old.x, dy=p.y-old.y;
+    if(st.view===3&&ptrs.size===1){
+      if(e.shiftKey||(e.buttons&2)){ const c=Math.cos(cam.yaw), s=Math.sin(cam.yaw), f=st.scale*1.3;
+        st.cx+=(-dx*c-dy*s)*f; st.cy+=(-dx*s+dy*c)*f; }
+      else { cam.yaw-=dx*0.008; cam.pitch=Math.max(-1.45,Math.min(1.5,cam.pitch+dy*0.008)); }
+      requestDraw();
+    }
+    else if(st.view===3&&ptrs.size===2&&pinch){ const [a,b]=[...ptrs.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y); if(d>0&&pinch.d>0) cam.dist=Math.max(1.2,Math.min(14,cam.dist*pinch.d/d)); pinch.d=d; requestDraw(); }
+    else if(ptrs.size===1){ st.cx-=dx*st.scale; st.cy+=dy*st.scale; requestDraw(); }
+    else if(ptrs.size===2&&pinch){ const [a,b]=[...ptrs.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y);
+      st.cx-=(p.x-old.x)*st.scale/2; st.cy+=(p.y-old.y)*st.scale/2;
+      if(d>0&&pinch.d>0) zoomAt((a.x+b.x)/2,(a.y+b.y)/2,pinch.d/d); pinch.d=d; requestDraw(); }
+  }
+  updateInfo();
+});
+const up=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) pinch=null; };
+plot.addEventListener('pointerup',up); plot.addEventListener('pointercancel',up);
+plot.addEventListener('pointerleave',e=>{ if(!ptrs.size){ mouse=null; updateInfo(); } });
+plot.addEventListener('contextmenu',e=>e.preventDefault());
+plot.addEventListener('wheel',e=>{ e.preventDefault(); const p=local(e);
+  if(st.view===3){ const dl=(e.deltaY||e.deltaX)*(e.deltaMode===1?0.05:0.0015); if(e.shiftKey) zoomAt(st.W/2,st.H/2,Math.exp(dl)); else { cam.dist=Math.max(1.2,Math.min(14,cam.dist*Math.exp(dl))); requestDraw(); } return; } zoomAt(p.x,p.y,Math.exp(e.deltaY*(e.deltaMode===1?0.05:0.0015))); updateInfo(); },{passive:false});
+plot.addEventListener('dblclick',e=>{ if(st.view===3) return; const p=local(e); zoomAt(p.x,p.y,e.shiftKey?2:0.5); });
+
+let deb=null;
+$('expr').addEventListener('input',()=>{ clearTimeout(deb); deb=setTimeout(setExpr,250); });
+$('expr').addEventListener('keydown',e=>{ if(e.key==='Enter'){ clearTimeout(deb); setExpr(); } });
+presetSel.addEventListener('change',()=>{ const p=PRESETS[presetSel.value]; if(!p) return; $('expr').value=p[0]; setExpr(); resetView(); });
+$('mode').addEventListener('change',e=>{ st.mode=+e.target.value; requestDraw(); });
+const aIn=$('a');
+function setA(v){ st.a=v; $('aval').textContent=v.toFixed(2); requestDraw(); updateInfo(); }
+aIn.addEventListener('input',()=>setA(+aIn.value));
+let playing=false, t0=0;
+$('play').addEventListener('click',()=>{ playing=!playing; $('play').textContent=playing?'❚❚':'▶'; if(playing){ t0=performance.now()-Math.asin(Math.max(-1,Math.min(1,st.a/3)))*1000/0.6; requestAnimationFrame(anim);} });
+function anim(t){ if(!playing) return; const v=3*Math.sin((t-t0)*0.0006); aIn.value=v; setA(v); requestAnimationFrame(anim); }
+$('axes').addEventListener('change',requestDraw); $('grid').addEventListener('change',requestDraw);
+$('reset').addEventListener('click',resetView);
+function setView(v){ st.view=v; document.body.classList.toggle('v3d',v===3); $('v2d').classList.toggle('on',v===2); $('v3d').classList.toggle('on',v===3); plot.style.cursor=v===3?'grab':'crosshair'; updateInfo(); requestDraw(); }
+$('v2d').addEventListener('click',()=>setView(2)); $('v3d').addEventListener('click',()=>setView(3));
+$('hmode').addEventListener('change',e=>{ st.hmode=+e.target.value; updateInfo(); requestDraw(); });
+$('hscale').addEventListener('input',()=>{ $('hval').textContent=Math.pow(10,+$('hscale').value).toFixed(2); requestDraw(); });
+$('hauto').addEventListener('change',()=>{ autoKey=''; requestDraw(); });
+$('zin').addEventListener('click',()=>zoomAt(st.W/2,st.H/2,1/1.5));
+$('zout').addEventListener('click',()=>zoomAt(st.W/2,st.H/2,1.5));
+
+// ---------- Color wheel legend ----------
+(function(){ const c=$('wheel'), g=c.getContext('2d'), n=c.width, img=g.createImageData(n,n), R=n/2-2;
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const dx=x-n/2+0.5, dy=n/2-y-0.5, r=Math.hypot(dx,dy), i=(y*n+x)*4; if(r>R||r<R*0.55){ img.data[i+3]=0; continue; }
+    let h=Math.atan2(dy,dx)/(2*Math.PI); if(h<0) h+=1; const k=[0,4,2].map(o=>Math.min(1,Math.max(0,Math.abs(((h*6+o)%6)-3)-1)));
+    img.data[i]=255*(0.1+0.9*k[0]); img.data[i+1]=255*(0.1+0.9*k[1]); img.data[i+2]=255*(0.1+0.9*k[2]); img.data[i+3]=255; }
+  g.putImageData(img,0,0); g.fillStyle='#ddd'; g.font='10px sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+  g.fillText('1',n/2+R*0.3,n/2); g.fillText('−1',n/2-R*0.3,n/2); g.fillText('i',n/2,n/2-R*0.3); g.fillText('−i',n/2,n/2+R*0.3);
+})();
+
+new ResizeObserver(resize).observe(plot);
+resize(); st.scale=6/Math.min(st.W,st.H);
+setView(2);
+setExpr();
+</script>
+</body>
+</html>
