@@ -195,7 +195,7 @@ function parse(str){
     }
   }
   function unary(){ const p=peek(); if(p.t==='-'){ next(); return {t:'neg',a:unary()}; } if(p.t==='+'){ next(); return unary(); } return power(); }
-  function power(){ const b=primary(); if(peek().t==='^'){ next(); return {t:'bin',op:'^',l:b,r:unary()}; } return b; }
+  function power(){ const b=primary(); if(peek().t==='^'){ next(); const e=unary(); if(b.split){ b.r={t:'bin',op:'^',l:b.r,r:e}; return b; } return {t:'bin',op:'^',l:b,r:e}; } return b; }
   function primary(){
     const p=next();
     if(p.t==='num') return {t:'num',v:[p.v,0]};
@@ -211,7 +211,7 @@ function parse(str){
       const parts=splitIdent(p.v);
       if(!parts) throw new Error(`Unbekannter Name '${p.v}'`);
       const leaf=n=> CONSTS[n]?{t:'num',v:CONSTS[n]}:{t:'var',n};
-      let n=leaf(parts[0]); for(let j=1;j<parts.length;j++) n={t:'bin',op:'*',l:n,r:leaf(parts[j])};
+      let n=leaf(parts[0]); for(let j=1;j<parts.length;j++) n={t:'bin',op:'*',l:n,r:leaf(parts[j]),split:true};
       return n;
     }
     if(p.t==='end') throw new Error('Ausdruck unvollständig');
