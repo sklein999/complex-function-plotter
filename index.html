@@ -199,7 +199,7 @@ function parse(str){
   function primary(){
     const p=next();
     if(p.t==='num') return {t:'num',v:[p.v,0]};
-    if(p.t==='('){ const n=expr(); expect(')'); return n; }
+    if(p.t==='('){ const n=expr(); expect(')'); delete n.split; return n; }
     if(p.t==='id'){
       if(FUNCS[p.v]){
         const ar=FUNCS[p.v][2]||1;
